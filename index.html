@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kuntolaite</title>
+<style>
+  :root {
+    --bg: #f4f6f3; --panel: #ffffff; --fg: #1d231f; --muted: #5d6a60;
+    --line: #d8ddd6; --accent: #2f6b4f; --accent-fg: #ffffff; --ok: #2f8a57; --bad: #b3452f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141815; --panel: #1d221e; --fg: #e8ece7; --muted: #9aa59c;
+      --line: #2f3731; --accent: #6fb592; --accent-fg: #0f1511; --ok: #6fc28f; --bad: #e07a63;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+  h1 { font-size: 1.4rem; margin: 4px 0 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .status { display: flex; align-items: center; gap: 10px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--bad); flex: none; }
+  .dot.on { background: var(--ok); }
+  button { font: 600 1rem system-ui, sans-serif; padding: 14px; border-radius: 8px; border: 0;
+           background: var(--accent); color: var(--accent-fg); width: 100%; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--muted); border: 1px solid var(--line); padding: 10px; }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .label { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .big { font-size: 3rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .stat { min-width: 90px; }
+  .stat b { display: block; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+  th { font-size: .8rem; color: var(--muted); font-weight: 600; }
+  .empty { color: var(--muted); }
+  .note { font-size: .85rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Kuntolaite</h1>
+
+  <section class="card status">
+    <span class="dot" id="dot"></span>
+    <span id="tila">Ei yhdistetty</span>
+  </section>
+
+  <button id="yhdista">Yhdistä laitteeseen</button>
+  <p class="note" id="tuki" hidden>Tämä selain ei tue Bluetoothia. Avaa sivu Androidin Chrome-selaimella.</p>
+
+  <section class="card">
+    <div class="label">Viimeisin sarja</div>
+    <div class="big" id="viimeToistot">–</div>
+    <div class="row" style="margin-top:8px">
+      <div class="stat"><span class="label">Keskinopeus</span><b id="viimeNopeus">–</b></div>
+      <div class="stat"><span class="label">Nopeuden pudotus</span><b id="viimePudotus">–</b></div>
+      <div class="stat"><span class="label">Laite</span><b id="viimeLaite">–</b></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <div class="stat"><span class="label">Sarjoja tänään</span><b id="sarjatTanaan">0</b></div>
+      <div class="stat"><span class="label">Toistoja tänään</span><b id="toistotTanaan">0</b></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="label" style="margin-bottom:6px">Kaikki sarjat</div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Aika</th><th>Laite</th><th>Toistot</th><th>Nopeus</th><th>Pudotus</th></tr></thead>
+        <tbody id="lista"></tbody>
+      </table>
+    </div>
+    <p class="empty" id="tyhja">Ei vielä sarjoja. Yhdistä laitteeseen ja tee sarja.</p>
+  </section>
+
+  <button class="secondary" id="tyhjenna">Tyhjennä sarjat</button>
+</main>
+
+<script>
+const PALVELU = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+const LAHETYS = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+const AVAIN = "kuntolaite-sarjat";
+
+let sarjat = [];
+let laite = null;
+let tyhjennysVarmistettu = false;
+
+function lataa() {
+  try { sarjat = JSON.parse(localStorage.getItem(AVAIN) || "[]"); } catch (e) { sarjat = []; }
+}
+function tallenna() {
+  try { localStorage.setItem(AVAIN, JSON.stringify(sarjat)); } catch (e) {}
+}
+
+function piirra() {
+  const lista = document.getElementById("lista");
+  lista.innerHTML = "";
+  document.getElementById("tyhja").hidden = sarjat.length > 0;
+
+  [...sarjat].reverse().forEach(s => {
+    const tr = document.createElement("tr");
+    const aika = new Date(s.aika);
+    const pv = aika.toLocaleDateString("fi-FI", { day: "numeric", month: "numeric" });
+    const klo = aika.toLocaleTimeString("fi-FI", { hour: "2-digit", minute: "2-digit" });
+    [pv + " " + klo, s.laite, s.toistot, s.nopeus.toFixed(2) + " m/s", s.pudotus + " %"]
+      .forEach(arvo => { const td = document.createElement("td"); td.textContent = arvo; tr.appendChild(td); });
+    lista.appendChild(tr);
+  });
+
+  const tanaan = new Date().toDateString();
+  const tanaanSarjat = sarjat.filter(s => new Date(s.aika).toDateString() === tanaan);
+  document.getElementById("sarjatTanaan").textContent = tanaanSarjat.length;
+  document.getElementById("toistotTanaan").textContent = tanaanSarjat.reduce((a, s) => a + s.toistot, 0);
+
+  const v = sarjat[sarjat.length - 1];
+  document.getElementById("viimeToistot").textContent = v ? v.toistot + " toistoa" : "–";
+  document.getElementById("viimeNopeus").textContent  = v ? v.nopeus.toFixed(2) + " m/s" : "–";
+  document.getElementById("viimePudotus").textContent = v ? v.pudotus + " %" : "–";
+  document.getElementById("viimeLaite").textContent   = v ? v.laite : "–";
+}
+
+function asetaTila(teksti, paalla) {
+  document.getElementById("tila").textContent = teksti;
+  document.getElementById("dot").classList.toggle("on", paalla);
+}
+
+// Laite lähettää esim. "S3 5x 0.45m/s 12%"
+function kasitteleViesti(teksti, laitteenNimi) {
+  const m = teksti.trim().match(/^S(\d+)\s+(\d+)x\s+([\d.]+)m\/s\s+(-?\d+)%$/);
+  if (!m) return;
+  sarjat.push({
+    aika: Date.now(),
+    laite: laitteenNimi,
+    toistot: parseInt(m[2], 10),
+    nopeus: parseFloat(m[3]),
+    pudotus: parseInt(m[4], 10)
+  });
+  tallenna();
+  piirra();
+  if (navigator.vibrate) navigator.vibrate(150);
+}
+
+async function yhdista() {
+  try {
+    asetaTila("Etsitään laitetta…", false);
+    laite = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: "Kuntolaite" }],
+      optionalServices: [PALVELU]
+    });
+    laite.addEventListener("gattserverdisconnected", () => asetaTila("Yhteys katkesi. Paina Yhdistä uudelleen.", false));
+    asetaTila("Yhdistetään…", false);
+    const palvelin = await laite.gatt.connect();
+    const palvelu = await palvelin.getPrimaryService(PALVELU);
+    const ominaisuus = await palvelu.getCharacteristic(LAHETYS);
+    await ominaisuus.startNotifications();
+    ominaisuus.addEventListener("characteristicvaluechanged", e => {
+      const teksti = new TextDecoder().decode(e.target.value);
+      kasitteleViesti(teksti, laite.name || "Laite");
+    });
+    asetaTila("Yhdistetty: " + (laite.name || "laite"), true);
+  } catch (e) {
+    asetaTila("Yhdistäminen ei onnistunut: " + e.message, false);
+  }
+}
+
+document.getElementById("yhdista").addEventListener("click", yhdista);
+
+document.getElementById("tyhjenna").addEventListener("click", e => {
+  if (!tyhjennysVarmistettu) {
+    tyhjennysVarmistettu = true;
+    e.target.textContent = "Paina uudelleen: poistetaan kaikki sarjat";
+    setTimeout(() => { tyhjennysVarmistettu = false; e.target.textContent = "Tyhjennä sarjat"; }, 4000);
+    return;
+  }
+  sarjat = []; tallenna(); piirra();
+  tyhjennysVarmistettu = false;
+  e.target.textContent = "Tyhjennä sarjat";
+});
+
+if (!navigator.bluetooth) {
+  document.getElementById("tuki").hidden = false;
+  document.getElementById("yhdista").disabled = true;
+}
+
+lataa();
+piirra();
+</script>
+</body>
+</html>
