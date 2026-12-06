@@ -16,6 +16,7 @@
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--fg);
          font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { max-width: 520px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
@@ -38,8 +39,20 @@
   th { font-size: .8rem; color: var(--muted); font-weight: 600; }
   .empty { color: var(--muted); }
   .note { font-size: .85rem; color: var(--muted); }
-  select { font: 600 1rem system-ui, sans-serif; padding: 10px; border-radius: 8px;
+  select, input { font: 600 1rem system-ui, sans-serif; padding: 10px; border-radius: 8px;
            border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+  input { width: 5.5em; }
+  .tabs { display: flex; gap: 8px; }
+  .tabs button { background: transparent; color: var(--fg); border: 1px solid var(--line); padding: 12px; }
+  .tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .testi { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .testi:last-child { border-bottom: 0; }
+  .testi .otsikko { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .testi .otsikko b { font-size: 1.1rem; }
+  .testi .maksimi { font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .syotot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .syotot button { width: auto; padding: 10px 14px; }
+  .ryhma td { font-weight: 700; color: var(--muted); font-size: .85rem; padding-top: 14px; }
 </style>
 </head>
 <body>
@@ -53,6 +66,13 @@
 
   <button id="yhdista">Yhdistä laitteeseen</button>
   <p class="note" id="tuki" hidden>Tämä selain ei tue Bluetoothia. Avaa sivu Androidin Chrome-selaimella.</p>
+
+  <div class="tabs" role="group" aria-label="Näkymä">
+    <button id="tabSarjat" aria-pressed="true">Sarjat</button>
+    <button id="tabTesti" aria-pressed="false">Testi ja ohjelma</button>
+  </div>
+
+  <div id="nakymaSarjat" style="display:grid; gap:14px">
 
   <section class="card">
     <div class="label" style="margin-bottom:8px">Painon laskenta</div>
@@ -102,6 +122,33 @@
   </section>
 
   <button class="secondary" id="tyhjenna">Tyhjennä sarjat</button>
+  </div>
+
+  <div id="nakymaTesti" style="display:grid; gap:14px" hidden>
+    <section class="card">
+      <div class="label">3 liikkeen testi</div>
+      <p class="note" style="margin:6px 0 0">Valitse paino, jolla jaksat 3–10 toistoa hyvällä tekniikalla, ja tee sarja niin pitkälle kuin jaksat.
+        Maksimi lasketaan toistoista, joten raskasta yhden toiston nostoa ei tarvita.</p>
+      <div id="testit"></div>
+    </section>
+
+    <section class="card">
+      <div class="label" style="margin-bottom:8px">Harjoitusohjelma</div>
+      <div class="syotot">
+        <span>Voimanhankintatapa</span>
+        <select id="tapa" aria-label="Voimanhankintatapa"></select>
+      </div>
+      <p class="note" id="tapaKuvaus" style="margin:8px 0"></p>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Liike</th><th>Paino</th><th>Sarjat × toistot</th></tr></thead>
+          <tbody id="ohjelma"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="ohjelmaTyhja">Tee ensin vähintään yksi testi, niin ohjelma lasketaan sen tuloksesta.</p>
+      <p class="note">Painot ovat arvioita. Säädä niitä, jos sarja tuntuu liian kevyeltä tai raskaalta.</p>
+    </section>
+  </div>
 </main>
 
 <script>
@@ -242,12 +289,144 @@ if (!navigator.bluetooth) {
   document.getElementById("yhdista").disabled = true;
 }
 
+// ---------------- 3 LIIKKEEN TESTI JA OHJELMA ----------------
+const TESTIT = [
+  { id: "penkki",   nimi: "Penkkipunnerrus", ryhma: "Työntävät liikkeet",
+    liikkeet: [["Penkkipunnerrus", 1.0], ["Vinopenkki", 0.8], ["Pystypunnerrus", 0.6], ["Ojentajat", 0.4]] },
+  { id: "ylatalja", nimi: "Ylätalja", ryhma: "Vetävät liikkeet",
+    liikkeet: [["Ylätalja", 1.0], ["Istuva soutu", 0.9], ["Kulmasoutu", 0.8], ["Hauiskääntö", 0.35]] },
+  { id: "prassi",   nimi: "Jalkaprässi", ryhma: "Jalkaliikkeet",
+    liikkeet: [["Jalkaprässi", 1.0], ["Kyykky", 0.55], ["Pohjenousu", 0.7], ["Jalan ojennus", 0.3], ["Jalan koukistus", 0.25]] }
+];
+const TAVAT = {
+  maksimi:   { nimi: "Maksimivoima",   pros: 0.87, sarjat: 4, toistot: "3–5",   kuvaus: "Raskas paino, vähän toistoja, pitkät palautukset (2–4 min)." },
+  kasvu:     { nimi: "Lihaskasvu",     pros: 0.75, sarjat: 4, toistot: "8–12",  kuvaus: "Keskiraskas paino, sarja lähes uupumukseen, palautus 1–2 min." },
+  nopeus:    { nimi: "Nopeusvoima",    pros: 0.50, sarjat: 5, toistot: "3–6",   kuvaus: "Kevyt paino, jokainen toisto mahdollisimman nopeasti. Lopeta sarja, kun nopeus putoaa." },
+  kestavyys: { nimi: "Voimakestävyys", pros: 0.50, sarjat: 3, toistot: "15–25", kuvaus: "Kevyt paino, paljon toistoja, lyhyet palautukset (30–60 s)." }
+};
+const TESTI_AVAIN = "kuntolaite-testit";
+let testit = {};
+
+function lataaTestit() {
+  try { testit = JSON.parse(localStorage.getItem(TESTI_AVAIN) || "{}"); } catch (e) { testit = {}; }
+}
+function tallennaTestit() {
+  try { localStorage.setItem(TESTI_AVAIN, JSON.stringify(testit)); } catch (e) {}
+}
+// Epleyn kaava: maksimi = paino × (1 + toistot / 30)
+function arvioiMaksimi(kg, toistot) {
+  if (toistot <= 1) return kg;
+  return kg * (1 + toistot / 30);
+}
+function pyorista(kg, askel) { return Math.round(kg / askel) * askel; }
+
+function piirraTestit() {
+  const kohde = document.getElementById("testit");
+  kohde.innerHTML = "";
+  TESTIT.forEach(t => {
+    const tulos = testit[t.id];
+    const div = document.createElement("div");
+    div.className = "testi";
+    div.innerHTML = `
+      <div class="otsikko"><b>${t.nimi}</b>
+        <span class="maksimi">${tulos ? kgTeksti(pyorista(tulos.maksimi, 0.5)) : "–"}</span></div>
+      <div class="note">${tulos ? "Testattu " + new Date(tulos.aika).toLocaleDateString("fi-FI") +
+        ": " + tulos.kg.toLocaleString("fi-FI") + " kg × " + tulos.toistot + " toistoa" : "Ei testattu"}</div>
+      <div class="syotot">
+        <input type="number" inputmode="decimal" min="1" step="0.5" id="kg-${t.id}" placeholder="kg" aria-label="${t.nimi} paino kg">
+        <span>kg ×</span>
+        <input type="number" inputmode="numeric" min="1" max="30" step="1" id="tois-${t.id}" placeholder="toistot" aria-label="${t.nimi} toistot">
+        <button data-laske="${t.id}">Laske</button>
+        <button class="secondary" data-viimeisin="${t.id}">Viimeisin sarja</button>
+      </div>
+      <div class="note" id="viesti-${t.id}"></div>`;
+    kohde.appendChild(div);
+  });
+}
+
+function kirjaaTesti(id, kg, toistot) {
+  const viesti = document.getElementById("viesti-" + id);
+  if (!(kg > 0) || !(toistot >= 1)) { viesti.textContent = "Anna paino ja toistot."; return; }
+  testit[id] = { kg, toistot, maksimi: arvioiMaksimi(kg, toistot), aika: Date.now() };
+  tallennaTestit();
+  piirraTestit();
+  piirraOhjelma();
+  const uusi = document.getElementById("viesti-" + id);
+  if (toistot > 12) uusi.textContent = "Yli 12 toistoa: arvio on epätarkka. Kokeile raskaampaa painoa.";
+}
+
+document.getElementById("testit").addEventListener("click", e => {
+  const laske = e.target.dataset.laske;
+  const viimeisin = e.target.dataset.viimeisin;
+  if (laske) {
+    kirjaaTesti(laske,
+      parseFloat(document.getElementById("kg-" + laske).value),
+      parseInt(document.getElementById("tois-" + laske).value, 10));
+  }
+  if (viimeisin) {
+    const v = sarjat[sarjat.length - 1];
+    const kg = v ? paino(v.lepoMm) : null;
+    if (!v || !kg) {
+      document.getElementById("viesti-" + viimeisin).textContent = "Ei sarjaa, jossa on paino. Tee ensin sarja laitteella.";
+      return;
+    }
+    document.getElementById("kg-" + viimeisin).value = kg;
+    document.getElementById("tois-" + viimeisin).value = v.toistot;
+    kirjaaTesti(viimeisin, kg, v.toistot);
+  }
+});
+
+function piirraOhjelma() {
+  const tapa = TAVAT[document.getElementById("tapa").value];
+  document.getElementById("tapaKuvaus").textContent = tapa.kuvaus;
+  const runko = document.getElementById("ohjelma");
+  runko.innerHTML = "";
+  let rivejä = 0;
+  TESTIT.forEach(t => {
+    const tulos = testit[t.id];
+    if (!tulos) return;
+    const otsikko = document.createElement("tr");
+    otsikko.className = "ryhma";
+    otsikko.innerHTML = `<td colspan="3">${t.ryhma} (testi: ${t.nimi})</td>`;
+    runko.appendChild(otsikko);
+    t.liikkeet.forEach(([nimi, kerroin]) => {
+      const kg = pyorista(tulos.maksimi * kerroin * tapa.pros, 2.5);
+      const tr = document.createElement("tr");
+      [nimi, kgTeksti(kg), tapa.sarjat + " × " + tapa.toistot].forEach(a => {
+        const td = document.createElement("td"); td.textContent = a; tr.appendChild(td);
+      });
+      runko.appendChild(tr);
+      rivejä++;
+    });
+  });
+  document.getElementById("ohjelmaTyhja").hidden = rivejä > 0;
+}
+
+const tapaValinta = document.getElementById("tapa");
+Object.entries(TAVAT).forEach(([avain, t]) => {
+  const o = document.createElement("option"); o.value = avain; o.textContent = t.nimi; tapaValinta.appendChild(o);
+});
+tapaValinta.value = "kasvu";
+tapaValinta.addEventListener("change", piirraOhjelma);
+
+function naytaValilehti(testi) {
+  document.getElementById("nakymaSarjat").hidden = testi;
+  document.getElementById("nakymaTesti").hidden = !testi;
+  document.getElementById("tabSarjat").setAttribute("aria-pressed", String(!testi));
+  document.getElementById("tabTesti").setAttribute("aria-pressed", String(testi));
+}
+document.getElementById("tabSarjat").addEventListener("click", () => naytaValilehti(false));
+document.getElementById("tabTesti").addEventListener("click", () => naytaValilehti(true));
+
 document.getElementById("askelCm").addEventListener("change", tallennaAsetus);
 document.getElementById("askelKg").addEventListener("change", tallennaAsetus);
 
 lataa();
 lataaAsetus();
+lataaTestit();
 piirra();
+piirraTestit();
+piirraOhjelma();
 </script>
 </body>
 </html>
