@@ -38,6 +38,8 @@
   th { font-size: .8rem; color: var(--muted); font-weight: 600; }
   .empty { color: var(--muted); }
   .note { font-size: .85rem; color: var(--muted); }
+  select { font: 600 1rem system-ui, sans-serif; padding: 10px; border-radius: 8px;
+           border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
 </style>
 </head>
 <body>
@@ -53,9 +55,27 @@
   <p class="note" id="tuki" hidden>Tämä selain ei tue Bluetoothia. Avaa sivu Androidin Chrome-selaimella.</p>
 
   <section class="card">
+    <div class="label" style="margin-bottom:8px">Painon laskenta</div>
+    <div class="row" style="align-items:center">
+      <span>Joka</span>
+      <select id="askelCm" aria-label="Etäisyysaskel">
+        <option value="1">1 cm</option><option value="2.5">2,5 cm</option><option value="5">5 cm</option>
+        <option value="10">10 cm</option><option value="15">15 cm</option><option value="20">20 cm</option>
+      </select>
+      <span>=</span>
+      <select id="askelKg" aria-label="Painoaskel">
+        <option value="1">1 kg</option><option value="2.5">2,5 kg</option><option value="5">5 kg</option>
+        <option value="10">10 kg</option><option value="15">15 kg</option><option value="20">20 kg</option>
+      </select>
+    </div>
+    <p class="note" style="margin:8px 0 0">Esimerkki: pakka 100 cm anturista = <b id="esimerkki">100 kg</b></p>
+  </section>
+
+  <section class="card">
     <div class="label">Viimeisin sarja</div>
     <div class="big" id="viimeToistot">–</div>
     <div class="row" style="margin-top:8px">
+      <div class="stat"><span class="label">Paino</span><b id="viimePaino">–</b></div>
       <div class="stat"><span class="label">Keskinopeus</span><b id="viimeNopeus">–</b></div>
       <div class="stat"><span class="label">Nopeuden pudotus</span><b id="viimePudotus">–</b></div>
       <div class="stat"><span class="label">Laite</span><b id="viimeLaite">–</b></div>
@@ -66,6 +86,7 @@
     <div class="row">
       <div class="stat"><span class="label">Sarjoja tänään</span><b id="sarjatTanaan">0</b></div>
       <div class="stat"><span class="label">Toistoja tänään</span><b id="toistotTanaan">0</b></div>
+      <div class="stat"><span class="label">Nostettu tänään</span><b id="kilotTanaan">0 kg</b></div>
     </div>
   </section>
 
@@ -73,7 +94,7 @@
     <div class="label" style="margin-bottom:6px">Kaikki sarjat</div>
     <div style="overflow-x:auto">
       <table>
-        <thead><tr><th>Aika</th><th>Laite</th><th>Toistot</th><th>Nopeus</th><th>Pudotus</th></tr></thead>
+        <thead><tr><th>Aika</th><th>Laite</th><th>Toistot</th><th>Paino</th><th>Nopeus</th><th>Pudotus</th></tr></thead>
         <tbody id="lista"></tbody>
       </table>
     </div>
@@ -87,6 +108,26 @@
 const PALVELU = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
 const LAHETYS = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 const AVAIN = "kuntolaite-sarjat";
+const ASETUS = "kuntolaite-asetus";
+let asetus = { cm: 10, kg: 10 };
+
+function lataaAsetus() {
+  try { const a = JSON.parse(localStorage.getItem(ASETUS) || "null"); if (a) asetus = a; } catch (e) {}
+  document.getElementById("askelCm").value = String(asetus.cm);
+  document.getElementById("askelKg").value = String(asetus.kg);
+}
+function tallennaAsetus() {
+  asetus = { cm: parseFloat(document.getElementById("askelCm").value),
+             kg: parseFloat(document.getElementById("askelKg").value) };
+  try { localStorage.setItem(ASETUS, JSON.stringify(asetus)); } catch (e) {}
+  piirra();
+}
+// Paino lasketaan pakan lepoetäisyydestä: joka [cm] = [kg]
+function paino(lepoMm) {
+  if (lepoMm == null) return null;
+  return Math.round((lepoMm / 10) / asetus.cm) * asetus.kg;
+}
+function kgTeksti(kg) { return kg == null ? "–" : kg.toLocaleString("fi-FI") + " kg"; }
 
 let sarjat = [];
 let laite = null;
@@ -109,7 +150,7 @@ function piirra() {
     const aika = new Date(s.aika);
     const pv = aika.toLocaleDateString("fi-FI", { day: "numeric", month: "numeric" });
     const klo = aika.toLocaleTimeString("fi-FI", { hour: "2-digit", minute: "2-digit" });
-    [pv + " " + klo, s.laite, s.toistot, s.nopeus.toFixed(2) + " m/s", s.pudotus + " %"]
+    [pv + " " + klo, s.laite, s.toistot, kgTeksti(paino(s.lepoMm)), s.nopeus.toFixed(2) + " m/s", s.pudotus + " %"]
       .forEach(arvo => { const td = document.createElement("td"); td.textContent = arvo; tr.appendChild(td); });
     lista.appendChild(tr);
   });
@@ -118,9 +159,13 @@ function piirra() {
   const tanaanSarjat = sarjat.filter(s => new Date(s.aika).toDateString() === tanaan);
   document.getElementById("sarjatTanaan").textContent = tanaanSarjat.length;
   document.getElementById("toistotTanaan").textContent = tanaanSarjat.reduce((a, s) => a + s.toistot, 0);
+  document.getElementById("kilotTanaan").textContent =
+    kgTeksti(tanaanSarjat.reduce((a, s) => a + s.toistot * (paino(s.lepoMm) || 0), 0));
+  document.getElementById("esimerkki").textContent = kgTeksti(paino(1000));
 
   const v = sarjat[sarjat.length - 1];
   document.getElementById("viimeToistot").textContent = v ? v.toistot + " toistoa" : "–";
+  document.getElementById("viimePaino").textContent   = v ? kgTeksti(paino(v.lepoMm)) : "–";
   document.getElementById("viimeNopeus").textContent  = v ? v.nopeus.toFixed(2) + " m/s" : "–";
   document.getElementById("viimePudotus").textContent = v ? v.pudotus + " %" : "–";
   document.getElementById("viimeLaite").textContent   = v ? v.laite : "–";
@@ -131,16 +176,24 @@ function asetaTila(teksti, paalla) {
   document.getElementById("dot").classList.toggle("on", paalla);
 }
 
-// Laite lähettää esim. "S3 5x 0.45m/s 12%"
+// Laite lähettää esim. "S3 5 0.45 12 1000" (sarja, toistot, m/s, pudotus %, lepoetäisyys mm)
+// Vanha muoto "S3 5x 0.45m/s 12%" käy myös (ilman painoa).
 function kasitteleViesti(teksti, laitteenNimi) {
-  const m = teksti.trim().match(/^S(\d+)\s+(\d+)x\s+([\d.]+)m\/s\s+(-?\d+)%$/);
-  if (!m) return;
+  const t = teksti.trim();
+  let m = t.match(/^S(\d+)\s+(\d+)\s+([\d.]+)\s+(-?\d+)\s+(\d+)$/);
+  let lepoMm = null;
+  if (m) { lepoMm = parseInt(m[5], 10); }
+  else {
+    m = t.match(/^S(\d+)\s+(\d+)x\s+([\d.]+)m\/s\s+(-?\d+)%$/);
+    if (!m) return;
+  }
   sarjat.push({
     aika: Date.now(),
     laite: laitteenNimi,
     toistot: parseInt(m[2], 10),
     nopeus: parseFloat(m[3]),
-    pudotus: parseInt(m[4], 10)
+    pudotus: parseInt(m[4], 10),
+    lepoMm: lepoMm
   });
   tallenna();
   piirra();
@@ -189,7 +242,11 @@ if (!navigator.bluetooth) {
   document.getElementById("yhdista").disabled = true;
 }
 
+document.getElementById("askelCm").addEventListener("change", tallennaAsetus);
+document.getElementById("askelKg").addEventListener("change", tallennaAsetus);
+
 lataa();
+lataaAsetus();
 piirra();
 </script>
 </body>
