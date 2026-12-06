@@ -107,6 +107,7 @@
       <div class="stat"><span class="label">Sarjoja tänään</span><b id="sarjatTanaan">0</b></div>
       <div class="stat"><span class="label">Toistoja tänään</span><b id="toistotTanaan">0</b></div>
       <div class="stat"><span class="label">Nostettu tänään</span><b id="kilotTanaan">0 kg</b></div>
+      <div class="stat"><span class="label">Käyttäjiä tänään</span><b id="kayttajatTanaan">0</b></div>
     </div>
   </section>
 
@@ -209,6 +210,9 @@ function piirra() {
   document.getElementById("kilotTanaan").textContent =
     kgTeksti(tanaanSarjat.reduce((a, s) => a + s.toistot * (paino(s.lepoMm) || 0), 0));
   document.getElementById("esimerkki").textContent = kgTeksti(paino(1000));
+  // Käyttäjät: eri käyttökerrat laitteittain (laite numeroi käyttökerrat itse)
+  const kaytot = new Set(tanaanSarjat.filter(s => s.kaytto != null).map(s => s.laite + "#" + s.kaytto));
+  document.getElementById("kayttajatTanaan").textContent = kaytot.size;
 
   const v = sarjat[sarjat.length - 1];
   document.getElementById("viimeToistot").textContent = v ? v.toistot + " toistoa" : "–";
@@ -223,7 +227,7 @@ function asetaTila(teksti, paalla) {
   document.getElementById("dot").classList.toggle("on", paalla);
 }
 
-// Laite lähettää esim. "S3 5 0.45 12 1000" (sarja, toistot, m/s, pudotus %, lepoetäisyys mm)
+// Laite lähettää esim. "S3 5 0.45 12 1000" (käyttökerta, toistot, m/s, pudotus %, lepoetäisyys mm)
 // Vanha muoto "S3 5x 0.45m/s 12%" käy myös (ilman painoa).
 function kasitteleViesti(teksti, laitteenNimi) {
   const t = teksti.trim();
@@ -240,7 +244,8 @@ function kasitteleViesti(teksti, laitteenNimi) {
     toistot: parseInt(m[2], 10),
     nopeus: parseFloat(m[3]),
     pudotus: parseInt(m[4], 10),
-    lepoMm: lepoMm
+    lepoMm: lepoMm,
+    kaytto: parseInt(m[1], 10)
   });
   tallenna();
   piirra();
