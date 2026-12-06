@@ -106,9 +106,21 @@
     <div class="row">
       <div class="stat"><span class="label">Sarjoja tänään</span><b id="sarjatTanaan">0</b></div>
       <div class="stat"><span class="label">Toistoja tänään</span><b id="toistotTanaan">0</b></div>
-      <div class="stat"><span class="label">Nostettu tänään</span><b id="kilotTanaan">0 kg</b></div>
+      <div class="stat"><span class="label">Suurin paino tänään</span><b id="kilotTanaan">–</b></div>
       <div class="stat"><span class="label">Käyttäjiä tänään</span><b id="kayttajatTanaan">0</b></div>
     </div>
+  </section>
+
+  <section class="card">
+    <div class="label" style="margin-bottom:6px">Kävijätilastot, 7 päivää</div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Päivä</th><th>Kävijät</th><th>Sarjat</th><th>Toistot</th><th>Paino</th></tr></thead>
+        <tbody id="tilasto"></tbody>
+      </table>
+    </div>
+    <p class="note" style="margin:8px 0 0">Kävijä = henkilö, joka teki laitteella vähintään yhden sarjan.
+      Sama kävijä useammalla laitteella lasketaan kunkin laitteen kohdalla.</p>
   </section>
 
   <section class="card">
@@ -207,12 +219,15 @@ function piirra() {
   const tanaanSarjat = sarjat.filter(s => new Date(s.aika).toDateString() === tanaan);
   document.getElementById("sarjatTanaan").textContent = tanaanSarjat.length;
   document.getElementById("toistotTanaan").textContent = tanaanSarjat.reduce((a, s) => a + s.toistot, 0);
+  const tanaanPainot = tanaanSarjat.map(s => paino(s.lepoMm)).filter(k => k != null);
   document.getElementById("kilotTanaan").textContent =
-    kgTeksti(tanaanSarjat.reduce((a, s) => a + s.toistot * (paino(s.lepoMm) || 0), 0));
+    tanaanPainot.length ? kgTeksti(Math.max(...tanaanPainot)) : "–";
   document.getElementById("esimerkki").textContent = kgTeksti(paino(1000));
   // Käyttäjät: eri käyttökerrat laitteittain (laite numeroi käyttökerrat itse)
   const kaytot = new Set(tanaanSarjat.filter(s => s.kaytto != null).map(s => s.laite + "#" + s.kaytto));
   document.getElementById("kayttajatTanaan").textContent = kaytot.size;
+
+  piirraTilasto();
 
   const v = sarjat[sarjat.length - 1];
   document.getElementById("viimeToistot").textContent = v ? v.toistot + " toistoa" : "–";
@@ -220,6 +235,30 @@ function piirra() {
   document.getElementById("viimeNopeus").textContent  = v ? v.nopeus.toFixed(2) + " m/s" : "–";
   document.getElementById("viimePudotus").textContent = v ? v.pudotus + " %" : "–";
   document.getElementById("viimeLaite").textContent   = v ? v.laite : "–";
+}
+
+function piirraTilasto() {
+  const runko = document.getElementById("tilasto");
+  runko.innerHTML = "";
+  for (let i = 0; i < 7; i++) {
+    const pv = new Date(); pv.setDate(pv.getDate() - i);
+    const avain = pv.toDateString();
+    const paivan = sarjat.filter(s => new Date(s.aika).toDateString() === avain);
+    const kavijat = new Set(paivan.filter(s => s.kaytto != null).map(s => s.laite + "#" + s.kaytto)).size;
+    const toistot = paivan.reduce((a, s) => a + s.toistot, 0);
+    const painot = paivan.map(s => paino(s.lepoMm)).filter(k => k != null);
+    const pien = Math.min(...painot), suur = Math.max(...painot);
+    const painoTeksti = !painot.length ? "–"
+      : pien === suur ? kgTeksti(suur)
+      : pien.toLocaleString("fi-FI") + "–" + kgTeksti(suur);
+    const nimi = i === 0 ? "Tänään" : i === 1 ? "Eilen"
+      : pv.toLocaleDateString("fi-FI", { weekday: "short", day: "numeric", month: "numeric" });
+    const tr = document.createElement("tr");
+    [nimi, kavijat, paivan.length, toistot, painoTeksti].forEach(a => {
+      const td = document.createElement("td"); td.textContent = a; tr.appendChild(td);
+    });
+    runko.appendChild(tr);
+  }
 }
 
 function asetaTila(teksti, paalla) {
@@ -369,7 +408,9 @@ document.getElementById("testit").addEventListener("click", e => {
       parseInt(document.getElementById("tois-" + laske).value, 10));
   }
   if (viimeisin) {
-    const v = sarjat[sarjat.length - 1];
+    piirraTilasto();
+
+  const v = sarjat[sarjat.length - 1];
     const kg = v ? paino(v.lepoMm) : null;
     if (!v || !kg) {
       document.getElementById("viesti-" + viimeisin).textContent = "Ei sarjaa, jossa on paino. Tee ensin sarja laitteella.";
